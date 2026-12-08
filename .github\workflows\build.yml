@@ -1,0 +1,76 @@
+name: build
+on: [pull_request, push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: setup jdk
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+
+      # Finds the mod project wherever it ended up in the repo (repo root, or inside a subfolder
+      # such as "phantom-sky/"), and checks whether the Gradle wrapper was uploaded with it.
+      - name: find the project
+        id: find
+        run: |
+          BUILD_FILE="$(find . -name build.gradle -not -path './.git/*' | head -n 1)"
+          if [ -z "$BUILD_FILE" ]; then
+            echo "No build.gradle found anywhere in the repo. Upload the whole project folder."
+            find . -not -path './.git/*' | head -50
+            exit 1
+          fi
+          DIR="$(dirname "$BUILD_FILE")"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          if [ -f "$DIR/gradlew" ] && [ -f "$DIR/gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "has_wrapper=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_wrapper=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Project folder: $DIR"
+          ls -la "$DIR"
+
+      # Always runs so ~/.gradle (dependencies, wrapper distribution) is cached between runs.
+      # Only installs a specific Gradle version when the wrapper wasn't uploaded.
+      - name: setup gradle (with caching)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.find.outputs.has_wrapper == 'false' && '9.8.2' || '' }}
+
+      - name: build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          run_build() {
+            if [ "${{ steps.find.outputs.has_wrapper }}" = "true" ]; then
+              chmod +x ./gradlew
+              ./gradlew build
+            else
+              gradle build
+            fi
+          }
+
+          # Retry to ride out temporary 429 "Too Many Requests" from Maven Central
+          for attempt in 1 2 3; do
+            if run_build; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              WAIT=$((attempt * 30))
+              echo "::warning::Build failed (attempt $attempt/3). Retrying in ${WAIT}s..."
+              sleep "$WAIT"
+            fi
+          done
+          echo "::error::Build failed after 3 attempts"
+          exit 1
+
+      - name: upload the mod jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: phantom-sky-mod
+          # the jar to put in your mods folder is the one WITHOUT "-sources" in its name
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
