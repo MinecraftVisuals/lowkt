@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "phantom_sky_items",
+  "version": "${version}",
+  "name": "Phantom Sky1",
+  "description": "sharxxy",
+  "authors": ["sharxxy"],
+  "contact": {},
+  "license": "GPL-3.0-or-later",
+  "icon": "assets/phantom_sky_items/icon.png",
+  "environment": "client",
+  "mixins": [
+    {
+      "config": "phantom_sky_items.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.11",
+    "java": ">=21"
+  }
+}
